@@ -64,10 +64,6 @@ cp $build_dir/source_modules/plutosdr_source/$RELDIR/plutosdr_source.dll sdrpp_w
 cp 'C:/Program Files/PothosSDR/bin/libiio.dll' sdrpp_windows_x64/
 cp 'C:/Program Files/PothosSDR/bin/libad9361.dll' sdrpp_windows_x64/
 
-cp $build_dir/source_modules/rfnm_source/$RELDIR/rfnm_source.dll sdrpp_windows_x64/modules/
-cp 'C:/Program Files/RFNM/bin/rfnm.dll' sdrpp_windows_x64/
-cp 'C:/Program Files/RFNM/bin/spdlog.dll' sdrpp_windows_x64/
-cp 'C:/Program Files/RFNM/bin/fmt.dll' sdrpp_windows_x64/
 
 cp $build_dir/source_modules/rfspace_source/$RELDIR/rfspace_source.dll sdrpp_windows_x64/modules/
 
