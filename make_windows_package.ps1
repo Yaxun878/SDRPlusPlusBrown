@@ -141,6 +141,7 @@ cp $build_dir/misc_modules/rigctl_client/$RELDIR/rigctl_client.dll sdrpp_windows
 cp $build_dir/misc_modules/rigctl_server/$RELDIR/rigctl_server.dll sdrpp_windows_x64/modules/
 
 cp $build_dir/misc_modules/scanner/$RELDIR/scanner.dll sdrpp_windows_x64/modules/
+cp $build_dir/misc_modules/digital_scanner/$RELDIR/digital_scanner.dll sdrpp_windows_x64/modules/
 
 
 # Copy supporting libs

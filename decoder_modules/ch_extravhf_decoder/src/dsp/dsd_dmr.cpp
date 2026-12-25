@@ -381,12 +381,41 @@ namespace dsp {
             dmr_status.dmr_status_s1_lasttype = dmrDataTypeName(dataType);
         }
 
+        if (slot == 0 || slot == 1) {
+            scanCountCC(slot, cc);
+            if (dataType != 9 && dataType <= 10) { scan_status.data[slot]++; }
+        }
+
         // Log only on change, not once per burst (a burst comes in every
         // ~30ms per slot even when idle).
         if (cc != dmrLoggedCC[slot]) {
             dmrLoggedCC[slot] = cc;
             flog::info("DMR slot{} CC {}", slot, cc);
         }
+    }
+
+    void NewDSD::scanCountCC(int slot, int cc) {
+        scan_status.ccRun[slot] = (scan_status.ccRaw[slot] == cc) ? scan_status.ccRun[slot] + 1 : 1;
+        scan_status.ccRaw[slot] = cc;
+        if (scan_status.ccRun[slot] >= 3) { scan_status.cc[slot] = cc; }
+    }
+
+    // EMB is protected by a QR(16,7,6) code: cyclic (15,7), generator 0x139,
+    // plus an even parity bit. Accepts at most 1 bit error. Returns the
+    // Colour Code, or -1.
+    int NewDSD::dmrDecodeEmb(uint16_t received) {
+        for (int data = 0; data < 128; data++) {
+            int rem = data << 8;
+            for (int bit = 14; bit >= 8; bit--) {
+                if (rem & (1 << bit)) { rem ^= 0x139 << (bit - 8); }
+            }
+            int word = (data << 8) | rem;
+            int parity = 0;
+            for (int bit = 0; bit < 15; bit++) { parity ^= (word >> bit) & 1; }
+            int diff = ((word << 1) | parity) ^ received;
+            if ((diff & (diff - 1)) == 0) { return data >> 3; }
+        }
+        return -1;
     }
 
     const int NewDSD::dmrv_const_rW[] = {
@@ -536,6 +565,7 @@ namespace dsp {
                 }
                 //TODO: use signaling data
                 dmrv_sync[i] = (dibit | 1) + 48;
+                dmrv_emb[i] = dibit & 3;
                 dmrv_ctr++;
                 if(dmrv_ctr == 24) {
                     dmrv_ctr = 0;
@@ -549,7 +579,17 @@ namespace dsp {
                     if ((strcmp (dmrv_sync, DMR_MS_VOICE_SYNC) == 0) || (strcmp (dmrv_sync, DMR_MS_DATA_SYNC) == 0)) {
                         //msMode is on, but i'm not sure it's required
                     }
+                    // Voice bursts B-F carry the EMB field (Colour Code) where
+                    // burst A has the sync pattern: 8 bits, 32 bits, 8 bits.
+                    if (dmrv_iter > 0 && !dmrv_muteslot) {
+                        uint16_t emb = 0;
+                        for (int k = 0; k < 4; k++) { emb = (emb << 2) | dmrv_emb[k]; }
+                        for (int k = 20; k < 24; k++) { emb = (emb << 2) | dmrv_emb[k]; }
+                        int cc = dmrDecodeEmb(emb);
+                        if (cc >= 0) { scanCountCC(dmr_lastslot == 0 ? 0 : 1, cc); }
+                    }
                     if(dmrv_iter == 0) {
+                        if (!dmrv_muteslot) { scan_status.voice[dmr_lastslot == 0 ? 0 : 1]++; }
                         ((dmr_lastslot == 0) ? dmr_status.dmr_status_s0_lasttype : dmr_status.dmr_status_s1_lasttype) = "VOICE";
                     }
                     curr_state = STATE_PROC_FRAME_DMR_VOICE_6;

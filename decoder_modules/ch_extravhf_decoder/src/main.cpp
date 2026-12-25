@@ -181,6 +181,12 @@ public:
     }
 
     std::string handleDebugCommand(const std::string& cmd, const std::string& args) override {
+        if (cmd == "scan_reset") {
+            return demod::DSD::scanResetForRadio(args) ? "{\"ok\":true}" : "{}";
+        }
+        if (cmd == "scan_status") {
+            return demod::DSD::scanStatusForRadio(args);
+        }
         if (cmd == "get_dmr_status") {
             std::string radioName = args.empty() ? "Radio" : args;
             demod::DSD::DebugStatus st;

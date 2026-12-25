@@ -104,6 +104,11 @@ namespace dsp {
                         p25_frame_duid[1] = 0xff;
                     }
                     p25_status.p25_status_nac = p25_frame_nac;
+                    if (check_result) {
+                        scan_status.nacRun = (scan_status.nacRaw == p25_frame_nac) ? scan_status.nacRun + 1 : 1;
+                        scan_status.nacRaw = p25_frame_nac;
+                        if (scan_status.nacRun >= 2) { scan_status.nac = p25_frame_nac; }
+                    }
                     p25_status.p25_status_lastduid[0] = p25_frame_duid[0];
                     p25_status.p25_status_lastduid[1] = p25_frame_duid[1];
                     if (p25_frame_duid[0] == 0 && p25_frame_duid[1] == 0) {

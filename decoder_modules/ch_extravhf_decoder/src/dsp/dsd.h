@@ -153,6 +153,35 @@ namespace dsp {
             return p25_status;
         }
 
+        // Scanner support: only FEC-checked values, cleared on every retune.
+        struct Scan_status {
+            int cc[2] = { -1, -1 };         // confirmed Colour Code (3 equal bursts)
+            int ccRaw[2] = { -1, -1 };
+            int ccRun[2] = { 0, 0 };
+            int voice[2] = { 0, 0 };        // voice superframes seen per slot
+            int data[2] = { 0, 0 };         // non-idle data bursts per slot
+            int nac = -1;                   // confirmed P25 NAC (2 equal NIDs)
+            int nacRaw = -1;
+            int nacRun = 0;
+        };
+        Scan_status getScanStatus() {
+            return scan_status;
+        }
+        void resetScanStatus() {
+            tempStop();
+            frame_status = Frame_status();
+            mbe_status = MBE_status();
+            dmr_status = DMR_status();
+            p25_status = P25_status();
+            p25_status.p25_status_lastduid[0] = p25_status.p25_status_lastduid[1] = 0;
+            scan_status = Scan_status();
+            curr_state = STATE_NOT_ENOUGH_DATA;
+            framesyncSymbolsRead = 0;
+            dmrlc_pending = false;
+            mbe_initMbeParms(&curMp, &prevMp, &prevMpEnhanced);
+            tempStart();
+        }
+
     private:
 
         int inSymsCtr = 0;
@@ -224,6 +253,10 @@ namespace dsp {
         //Frame sync search
 
         Frame_status frame_status;
+        Scan_status scan_status;
+        uint8_t dmrv_emb[24];
+        static int dmrDecodeEmb(uint16_t received);
+        void scanCountCC(int slot, int cc);
 
         int framesyncSymbolsRead = 0;
         int fss_dibitBufP = 200;

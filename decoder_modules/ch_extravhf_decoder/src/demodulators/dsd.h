@@ -146,6 +146,35 @@ namespace demod {
             return true;
         }
 
+        static bool scanResetForRadio(const std::string& radioName) {
+            std::lock_guard<std::mutex> lock(registryMtx);
+            auto it = instances.find(radioName);
+            if (it == instances.end() || !it->second) { return false; }
+            it->second->decoder.resetScanStatus();
+            return true;
+        }
+
+        static std::string scanStatusForRadio(const std::string& radioName) {
+            std::lock_guard<std::mutex> lock(registryMtx);
+            auto it = instances.find(radioName);
+            if (it == instances.end() || !it->second) { return "{}"; }
+            auto s = it->second->decoder.getScanStatus();
+            auto d = it->second->decoder.getDMRStatus();
+            std::string out = "{\"nac\":" + std::to_string(s.nac);
+            for (int i = 0; i < 2; i++) {
+                std::string n = std::to_string(i);
+                bool lc = i ? d.dmr_status_s1_lc_valid : d.dmr_status_s0_lc_valid;
+                uint32_t tg = i ? d.dmr_status_s1_tgid : d.dmr_status_s0_tgid;
+                uint32_t src = i ? d.dmr_status_s1_srcid : d.dmr_status_s0_srcid;
+                out += ",\"cc" + n + "\":" + std::to_string(s.cc[i]);
+                out += ",\"voice" + n + "\":" + std::to_string(s.voice[i]);
+                out += ",\"data" + n + "\":" + std::to_string(s.data[i]);
+                out += ",\"tg" + n + "\":" + std::to_string(lc ? tg : 0);
+                out += ",\"src" + n + "\":" + std::to_string(lc ? src : 0);
+            }
+            return out + "}";
+        }
+
         static bool waitForDMRSyncVoice(const std::string& radioName, int stableMs, int timeoutMs, DebugStatus& out, int& waitedMs) {
             auto start = std::chrono::steady_clock::now();
             auto lastLoop = start;
