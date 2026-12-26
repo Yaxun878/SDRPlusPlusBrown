@@ -1,0 +1,40 @@
+diff --git a/core/src/core.cpp b/core/src/core.cpp
+index d65104d..9cd5581 100644
+--- a/core/src/core.cpp
++++ b/core/src/core.cpp
+@@ -819,6 +819,7 @@ int sdrpp_main(int argc, char* argv[]) {
+     core::configManager.conf["modules"][modCount++] = "recorder.so";
+     core::configManager.conf["modules"][modCount++] = "rigctl_server.so";
+     core::configManager.conf["modules"][modCount++] = "scanner.so";
++    core::configManager.conf["modules"][modCount++] = "digital_scanner.so";
+     core::configManager.conf["modules"][modCount++] = "hl2_source.so";
+     core::configManager.conf["modules"][modCount++] = "websdr_view.so";
+     core::configManager.conf["modules"][modCount++] = "noise_reduction_logmmse.so";
+diff --git a/misc_modules/digital_scanner/src/main.cpp b/misc_modules/digital_scanner/src/main.cpp
+index 2be0440..ae4c368 100644
+--- a/misc_modules/digital_scanner/src/main.cpp
++++ b/misc_modules/digital_scanner/src/main.cpp
+@@ -275,6 +275,14 @@ private:
+ 
+     void exportCsv() {
+         std::lock_guard<std::mutex> lck(dataMtx);
++#ifdef __ANDROID__
++        // The app's own folder is private; save to the public Download folder,
++        // with a new name on every export.
++        std::string stamp = now(); // "AAAA-MM-DD HH:MM:SS"
++        std::replace(stamp.begin(), stamp.end(), ' ', '_');
++        std::replace(stamp.begin(), stamp.end(), ':', '-');
++        snprintf(csvPath, sizeof(csvPath), "/storage/emulated/0/Download/scan_digital_%s.csv", stamp.c_str());
++#endif
+         std::ofstream f(csvPath);
+         if (!f) {
+             status = "Nao consegui gravar o CSV";
+@@ -300,7 +308,7 @@ private:
+             f << sep << s.activity << sep << s.firstSeen << sep << s.lastSeen << sep << s.hits << "\n";
+         }
+         f.close();
+-        status = f ? ("CSV salvo: " + std::to_string(stations.size()) + " linha(s)") : "Erro ao gravar o CSV";
++        status = f ? ("CSV salvo: " + std::to_string(stations.size()) + " linha(s) em " + csvPath) : "Erro ao gravar o CSV";
+     }
+ 
+     static void menuHandler(void* ctx) {
