@@ -275,6 +275,14 @@ private:
 
     void exportCsv() {
         std::lock_guard<std::mutex> lck(dataMtx);
+#ifdef __ANDROID__
+        // The app's own folder is private; save to the public Download folder,
+        // with a new name on every export.
+        std::string stamp = now(); // "AAAA-MM-DD HH:MM:SS"
+        std::replace(stamp.begin(), stamp.end(), ' ', '_');
+        std::replace(stamp.begin(), stamp.end(), ':', '-');
+        snprintf(csvPath, sizeof(csvPath), "/storage/emulated/0/Download/scan_digital_%s.csv", stamp.c_str());
+#endif
         std::ofstream f(csvPath);
         if (!f) {
             status = "Nao consegui gravar o CSV";
@@ -300,7 +308,7 @@ private:
             f << sep << s.activity << sep << s.firstSeen << sep << s.lastSeen << sep << s.hits << "\n";
         }
         f.close();
-        status = f ? ("CSV salvo: " + std::to_string(stations.size()) + " linha(s)") : "Erro ao gravar o CSV";
+        status = f ? ("CSV salvo: " + std::to_string(stations.size()) + " linha(s) em " + csvPath) : "Erro ao gravar o CSV";
     }
 
     static void menuHandler(void* ctx) {
