@@ -38,6 +38,7 @@ namespace backend {
 
     // Forward declaration
     int ShowSoftKeyboardInput();
+    int HideSoftKeyboardInput();
     int PollUnicodeChars();
 
     void doPartialInit() {
@@ -304,8 +305,8 @@ namespace backend {
 
                 // Open on-screen (soft) input if requested by Dear ImGui
                 static bool WantTextInputLast = false;
-                if (io.WantTextInput && !WantTextInputLast)
-                ShowSoftKeyboardInput();
+                if (io.WantTextInput && !WantTextInputLast) { ShowSoftKeyboardInput(); }
+                if (!io.WantTextInput && WantTextInputLast) { HideSoftKeyboardInput(); }
                 WantTextInputLast = io.WantTextInput;
 
                 auto ctm = currentTimeNanos() / 1000;
@@ -354,7 +355,7 @@ namespace backend {
         return 0;
     }
 
-    int ShowSoftKeyboardInput() {
+    static int callActivityVoidMethod(const char* name) {
         JavaVM* java_vm = app->activity->vm;
         JNIEnv* java_env = NULL;
 
@@ -370,7 +371,7 @@ namespace backend {
         if (native_activity_clazz == NULL)
             return -3;
 
-        jmethodID method_id = java_env->GetMethodID(native_activity_clazz, "showSoftInput", "()V");
+        jmethodID method_id = java_env->GetMethodID(native_activity_clazz, name, "()V");
         if (method_id == NULL)
             return -4;
 
@@ -382,6 +383,9 @@ namespace backend {
 
         return 0;
     }
+
+    int ShowSoftKeyboardInput() { return callActivityVoidMethod("showSoftInput"); }
+    int HideSoftKeyboardInput() { return callActivityVoidMethod("hideSoftInput"); }
 
     int getDeviceFD(int& vid, int& pid, const std::vector<DevVIDPID>& allowedVidPids) {
         JavaVM* java_vm = app->activity->vm;

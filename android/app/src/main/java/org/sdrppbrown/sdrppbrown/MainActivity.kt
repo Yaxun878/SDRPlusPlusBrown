@@ -488,8 +488,11 @@ class MainActivity : NativeActivity(), SensorEventListener {
 
     fun hideSoftInput() {
         val inputMethodManager = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager;
-        inputMethodManager.hideSoftInputFromWindow(window.decorView.windowToken, 0);
-        hideSystemBars();
+        // Called from the native thread: view changes must run on the UI thread
+        runOnUiThread {
+            inputMethodManager.hideSoftInputFromWindow(window.decorView.windowToken, 0);
+            hideSystemBars();
+        }
     }
 
     // Queue for the Unicode characters to be polled from native code (via pollUnicodeChar())

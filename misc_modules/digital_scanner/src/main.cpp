@@ -11,17 +11,20 @@
 #include <config.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <mutex>
 #include <thread>
 #include <tuple>
+#include <vector>
 
 SDRPP_MOD_INFO{
     /* Name:            */ "digital_scanner",
@@ -45,6 +48,8 @@ struct Station {
     std::string firstSeen;
     std::string lastSeen;
     int hits = 0;
+    int savedHits = 0;      // hits already added to savedPath
+    std::string savedPath;
 };
 
 class DigitalScannerModule : public ModuleManager::Instance {
@@ -52,6 +57,9 @@ public:
     DigitalScannerModule(std::string name) {
         this->name = name;
         std::string def = std::string(core::getRoot()) + "/scan_digital.csv";
+#ifdef __ANDROID__
+        def = "/storage/emulated/0/Download/scan_digital.csv"; // the app folder is private
+#endif
         snprintf(csvPath, sizeof(csvPath), "%s", def.c_str());
         gui::menu.registerEntry(name, menuHandler, this, NULL);
     }
@@ -273,42 +281,146 @@ private:
         }
     }
 
-    void exportCsv() {
-        std::lock_guard<std::mutex> lck(dataMtx);
-#ifdef __ANDROID__
-        // The app's own folder is private; save to the public Download folder,
-        // with a new name on every export.
-        std::string stamp = now(); // "AAAA-MM-DD HH:MM:SS"
-        std::replace(stamp.begin(), stamp.end(), ' ', '_');
-        std::replace(stamp.begin(), stamp.end(), ':', '-');
-        snprintf(csvPath, sizeof(csvPath), "/storage/emulated/0/Download/scan_digital_%s.csv", stamp.c_str());
-#endif
-        std::ofstream f(csvPath);
-        if (!f) {
-            status = "Nao consegui gravar o CSV";
-            return;
+    static constexpr int COLS = 11;
+    using Row = std::array<std::string, COLS>;
+    static constexpr const char* HEADER[COLS] = { "frequencia_mhz", "modo", "timeslot", "color_code", "nac",
+        "talkgroup", "id_origem", "atividade", "primeira_vez", "ultima_vez", "deteccoes" };
+
+    static std::vector<std::string> split(const std::string& line, char sep) {
+        std::vector<std::string> out(1);
+        for (char c : line) {
+            if (c == sep) { out.emplace_back(); }
+            else if (c != '\r') { out.back() += c; }
         }
-        const char sep = excelBr ? ';' : ',';
-        f << "frequencia_mhz" << sep << "modo" << sep << "timeslot" << sep << "color_code" << sep << "nac" << sep
-          << "talkgroup" << sep << "id_origem" << sep << "atividade" << sep << "primeira_vez" << sep << "ultima_vez" << sep << "deteccoes\n";
+        return out;
+    }
+
+    static std::string formatFreq(double mhz) {
+        char buf[32];
+        snprintf(buf, sizeof(buf), "%.5f", mhz);
+        return buf;
+    }
+
+    // Reads a CSV written by this module (either separator). Returns false if the
+    // file exists but has another layout, so that it is never overwritten.
+    static bool readCsv(const std::string& path, std::vector<Row>& rows) {
+        std::error_code ec;
+        if (!std::filesystem::exists(path, ec)) { return true; }
+        std::ifstream f(path);
+        std::string line;
+        if (!f) { return false; }
+        if (!std::getline(f, line)) { return true; }
+        if (line.rfind("\xEF\xBB\xBF", 0) == 0) { line.erase(0, 3); }
+        const char sep = (line.find(';') != std::string::npos) ? ';' : ',';
+        auto head = split(line, sep);
+        if (head.size() != COLS || !std::equal(head.begin(), head.end(), HEADER)) { return false; }
+        while (std::getline(f, line)) {
+            auto v = split(line, sep);
+            if (v.size() == 1 && v[0].empty()) { continue; }
+            if (v.size() != COLS) { return false; }
+            Row r;
+            std::copy(v.begin(), v.end(), r.begin());
+            std::replace(r[0].begin(), r[0].end(), ',', '.');
+            r[0] = formatFreq(atof(r[0].c_str()));
+            rows.push_back(r);
+        }
+        return true;
+    }
+
+    // Adds new stations and updates the ones already in the file
+    void merge(std::vector<Row>& rows, const std::string& path) {
         for (auto& [key, s] : stations) {
-            char freq[32];
-            snprintf(freq, sizeof(freq), "%.5f", s.freq / 1e6);
-            if (excelBr) { std::replace(freq, freq + strlen(freq), '.', ','); }
-            char nac[16] = "";
-            if (s.nac >= 0) { snprintf(nac, sizeof(nac), "0x%03X", s.nac); }
-            f << freq << sep << (s.dmr ? "DMR" : "P25") << sep;
-            if (s.ts) { f << "TS" << s.ts; }
-            f << sep;
-            if (s.cc >= 0) { f << s.cc; }
-            f << sep << nac << sep;
-            if (s.tg) { f << s.tg; }
-            f << sep;
-            if (s.src) { f << s.src; }
-            f << sep << s.activity << sep << s.firstSeen << sep << s.lastSeen << sep << s.hits << "\n";
+            Row n;
+            n[0] = formatFreq(s.freq / 1e6);
+            n[1] = s.dmr ? "DMR" : "P25";
+            if (s.ts) { n[2] = "TS" + std::to_string(s.ts); }
+            if (s.cc >= 0) { n[3] = std::to_string(s.cc); }
+            if (s.nac >= 0) {
+                char nac[16];
+                snprintf(nac, sizeof(nac), "0x%03X", s.nac);
+                n[4] = nac;
+            }
+            if (s.tg) { n[5] = std::to_string(s.tg); }
+            if (s.src) { n[6] = std::to_string(s.src); }
+            n[7] = s.activity;
+            n[8] = s.firstSeen;
+            n[9] = s.lastSeen;
+            n[10] = std::to_string(s.hits);
+
+            auto slot = [&](const Row& r) { return r[0] == n[0] && r[1] == n[1] && r[2] == n[2]; };
+            auto it = std::find_if(rows.begin(), rows.end(), [&](const Row& r) { return slot(r) && r[3] == n[3] && r[4] == n[4]; });
+            if (it == rows.end() && s.dmr) {
+                // Same slot, Colour Code unknown on one of the two sides
+                it = std::find_if(rows.begin(), rows.end(), [&](const Row& r) { return slot(r) && (r[3].empty() || n[3].empty()); });
+            }
+            if (it == rows.end()) {
+                rows.push_back(n);
+                continue;
+            }
+            Row& r = *it;
+            const int added = (s.savedPath == path) ? s.hits - s.savedHits : s.hits;
+            for (int i : { 3, 5, 6 }) {
+                if (!n[i].empty()) { r[i] = n[i]; }
+            }
+            if (r[7] != "Voz") { r[7] = n[7]; }
+            if (r[8].empty()) { r[8] = n[8]; }
+            r[9] = n[9];
+            r[10] = std::to_string(atoi(r[10].c_str()) + added);
+        }
+        std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
+            return std::make_tuple(atof(a[0].c_str()), a[1], a[2]) < std::make_tuple(atof(b[0].c_str()), b[1], b[2]);
+        });
+    }
+
+    bool saveTo(const std::string& path, size_t& count) {
+        std::vector<Row> rows;
+        if (!readCsv(path, rows)) { return false; }
+        merge(rows, path);
+
+        // Write to a temporary file first, so a failure keeps the old list
+        const std::string tmp = path + ".tmp";
+        std::ofstream f(tmp);
+        const char sep = excelBr ? ';' : ',';
+        for (int i = 0; i < COLS; i++) { f << (i ? std::string(1, sep) : "") << HEADER[i]; }
+        f << "\n";
+        for (auto r : rows) {
+            if (excelBr) { std::replace(r[0].begin(), r[0].end(), '.', ','); }
+            for (int i = 0; i < COLS; i++) { f << (i ? std::string(1, sep) : "") << r[i]; }
+            f << "\n";
         }
         f.close();
-        status = f ? ("CSV salvo: " + std::to_string(stations.size()) + " linha(s) em " + csvPath) : "Erro ao gravar o CSV";
+        std::error_code ec;
+        if (f) { std::filesystem::rename(tmp, path, ec); }
+        if (!f || ec) {
+            std::filesystem::remove(tmp, ec);
+            return false;
+        }
+        for (auto& [key, s] : stations) {
+            s.savedHits = s.hits;
+            s.savedPath = path;
+        }
+        count = rows.size();
+        return true;
+    }
+
+    void exportCsv() {
+        std::lock_guard<std::mutex> lck(dataMtx);
+        size_t count = 0;
+        std::string path = csvPath;
+        if (!saveTo(path, count)) {
+            // File in use, without permission or changed by hand: keep it and
+            // save under a new name
+            std::string stamp = now();
+            std::replace(stamp.begin(), stamp.end(), ' ', '_');
+            std::replace(stamp.begin(), stamp.end(), ':', '-');
+            size_t dot = path.rfind(".csv");
+            path = path.substr(0, dot) + "_" + stamp + ".csv";
+            if (!saveTo(path, count)) {
+                status = "Nao consegui gravar o CSV";
+                return;
+            }
+        }
+        status = "CSV salvo: " + std::to_string(count) + " linha(s) em " + path;
     }
 
     static void menuHandler(void* ctx) {
