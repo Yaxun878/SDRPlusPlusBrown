@@ -404,7 +404,10 @@ namespace dsp {
     // plus an even parity bit. Accepts at most 1 bit error. Returns the
     // Colour Code, or -1.
     int NewDSD::dmrDecodeEmb(uint16_t received) {
-        for (int data = 0; data < 128; data++) {
+        // Start at 1: the all-zero word is what an empty buffer or silence
+        // looks like, and would be reported as a false Colour Code 0. A real
+        // CC0 is still found on the bursts whose LCSS is not zero.
+        for (int data = 1; data < 128; data++) {
             int rem = data << 8;
             for (int bit = 14; bit >= 8; bit--) {
                 if (rem & (1 << bit)) { rem ^= 0x139 << (bit - 8); }
